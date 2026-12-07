@@ -23,6 +23,7 @@ from modal.exception import (
     ServiceError,
     TimeoutError as ModalTimeoutError,
 )
+from modal.sandbox import _task_command_router_client
 from modal.sandbox._task_command_router_client import TaskCommandRouterClient, call_with_retries_on_transient_errors
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
@@ -178,6 +179,18 @@ async def test_connect_rejects_http_for_non_localhost_server_client():
         await TaskCommandRouterClient._connect(
             server_client, "ta-123", "http://router.example:4321", "jwt", fetch_access=_unexpected_fetch_access
         )
+
+
+def test_shared_router_tls_context_advertises_h2_once(monkeypatch):
+    context = Mock()
+    create_context = Mock(return_value=context)
+    monkeypatch.setattr(_task_command_router_client, "_shared_verifying_ssl_context_instance", None)
+    monkeypatch.setattr(_task_command_router_client.ssl, "create_default_context", create_context)
+
+    assert _task_command_router_client._shared_verifying_ssl_context() is context
+    assert _task_command_router_client._shared_verifying_ssl_context() is context
+    create_context.assert_called_once_with()
+    context.set_alpn_protocols.assert_called_once_with(["h2"])
 
 
 @pytest.mark.asyncio

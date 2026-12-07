@@ -69,7 +69,9 @@ def _shared_verifying_ssl_context() -> ssl.SSLContext:
     """
     global _shared_verifying_ssl_context_instance
     if _shared_verifying_ssl_context_instance is None:
-        _shared_verifying_ssl_context_instance = ssl.create_default_context()
+        context = ssl.create_default_context()
+        context.set_alpn_protocols(["h2"])
+        _shared_verifying_ssl_context_instance = context
     return _shared_verifying_ssl_context_instance
 
 
