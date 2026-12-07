@@ -1589,6 +1589,29 @@ def test_image_dockerfile_copy_auto_dockerignore(builder_version, servicer, clie
     assert files == {Path("/") / rel_top_dir / "Dockerfile", Path("/") / rel_top_dir / "file.py"}
 
 
+@pytest.mark.parametrize("ignore_filename", [".dockerignore", "Dockerfile.dockerignore"])
+@pytest.mark.usefixtures("tmp_cwd")
+def test_image_relative_dockerfile_uses_adjacent_dockerignore(builder_version, servicer, client, ignore_filename):
+    context_dir = Path("project")
+    dockerfile = context_dir / "image" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    dockerfile.write_text("FROM python:3.12-slim\nCOPY data /dummy\n")
+    (context_dir / ".dockerignore").write_text("**/*.py\n")
+    (dockerfile.parent / ignore_filename).write_text("**/*.txt\n")
+
+    data_dir = context_dir / "data"
+    data_dir.mkdir()
+    (data_dir / "include.py").write_text("print('context fixture')\n")
+    (data_dir / "exclude.txt").write_text("context fixture\n")
+
+    image = Image.from_dockerfile(dockerfile, context_dir=context_dir)
+    build_image(image, client)
+    layers = get_image_layers(image.object_id, servicer)
+    layer = 1 if builder_version <= "2025.06" else 0
+    mount_id = layers[layer].context_mount_id
+    assert set(servicer.mount_contents[mount_id]) == {"/data/include.py"}
+
+
 @pytest.mark.parametrize("use_dockerfile", (True, False))
 @pytest.mark.usefixtures("tmp_cwd")
 def test_image_dockerfile_copy_ignore_from_file(builder_version, servicer, client, use_dockerfile):
