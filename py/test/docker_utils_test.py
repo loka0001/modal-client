@@ -5,6 +5,8 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from modal._utils.docker_utils import extract_copy_command_patterns, find_dockerignore_file
 
+from .supports.skip import skip_windows
+
 
 @pytest.mark.parametrize(
     ("copy_commands", "expected_patterns"),
@@ -201,3 +203,55 @@ def test_find_next_to_dockerfile_dockerignore_file():
         dockerignore_path.write_text("**/*")
 
         assert find_dockerignore_file(test_cwd / tmp_dir, dockerfile_path) == dockerignore_path
+
+
+@pytest.mark.parametrize(
+    ("dockerignore_name", "dockerfile_arg"),
+    [
+        ("Dockerfile.dockerignore", "proj/Dockerfile"),
+        ("Dockerfile.dockerignore", "./proj/Dockerfile"),
+        (".dockerignore", "proj/Dockerfile"),
+        ("Dockerfile.dockerignore", "proj/../proj/Dockerfile"),
+    ],
+)
+@pytest.mark.usefixtures("tmp_cwd")
+def test_find_dockerignore_file_relative_dockerfile_path(dockerignore_name, dockerfile_arg):
+    # Image.from_dockerfile passes the Dockerfile path as given (usually relative to the cwd),
+    # while the context directory has already been made absolute.
+    proj = Path("proj")
+    proj.mkdir()
+    (proj / "Dockerfile").write_text("COPY . /app")
+    (proj / dockerignore_name).write_text("*.secret")
+
+    found = find_dockerignore_file(Path.cwd(), Path(dockerfile_arg))
+
+    assert found is not None
+    assert found.resolve() == (proj / dockerignore_name).resolve()
+
+
+@pytest.mark.usefixtures("tmp_cwd")
+def test_find_dockerignore_file_relative_dockerfile_path_outside_context():
+    # A relative Dockerfile path still must not pick up an ignore file outside the context directory.
+    context = Path("context")
+    context.mkdir()
+    (Path("Dockerfile.dockerignore")).write_text("*.secret")
+
+    assert find_dockerignore_file(context.absolute(), Path("Dockerfile")) is None
+
+
+@skip_windows("Creating symlinks requires additional privileges on Windows")
+@pytest.mark.usefixtures("tmp_cwd")
+def test_find_dockerignore_file_context_directory_through_symlink():
+    # The context directory may be given through a symlink (e.g. /tmp -> /private/tmp on macOS)
+    # while a relative Dockerfile path is anchored at the real cwd.
+    real = Path("real")
+    real.mkdir()
+    (real / "Dockerfile").write_text("COPY . /app")
+    (real / "Dockerfile.dockerignore").write_text("*.secret")
+    link = Path("link")
+    link.symlink_to(real.absolute(), target_is_directory=True)
+
+    found = find_dockerignore_file(link.absolute(), Path("real/Dockerfile"))
+
+    assert found is not None
+    assert found.resolve() == (real / "Dockerfile.dockerignore").resolve()
