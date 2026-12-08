@@ -1463,6 +1463,8 @@ ALL_DUMMY_FILES = {"/top/data/sub", "/top/module/__init__.py", "/top/module/sub.
         (["COPY top/data /"], {"/top/data/sub"}),  # from subdir
         (["COPY top/data/sub /"], {"/top/data/sub"}),  # individual file
         (["COPY ./** /"], ALL_DUMMY_FILES),  # glob
+        (['COPY ["top/data/sub", "/"]'], {"/top/data/sub"}),  # JSON form
+        (["COPY ./ /"], ALL_DUMMY_FILES),  # equivalent to COPY . /
         (
             ["COPY top/data/sub /", "COPY top/module/sub.py /"],
             {"/top/data/sub", "/top/module/sub.py"},
