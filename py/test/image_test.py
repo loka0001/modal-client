@@ -1589,6 +1589,57 @@ def test_image_dockerfile_copy_auto_dockerignore(builder_version, servicer, clie
     assert files == {Path("/") / rel_top_dir / "Dockerfile", Path("/") / rel_top_dir / "file.py"}
 
 
+@pytest.mark.parametrize("dockerfile_arg", ("top/Dockerfile", "./top/Dockerfile"))
+@pytest.mark.usefixtures("tmp_cwd")
+def test_image_dockerfile_relative_path_auto_dockerignore(builder_version, servicer, client, dockerfile_arg):
+    # Regression test: a <Dockerfile>.dockerignore next to a Dockerfile given by a relative path
+    # must be applied to the implicit context mount.
+    rel_top_dir = Path("top")
+    rel_top_dir.mkdir()
+    (rel_top_dir / "data.txt").write_text("world")
+    (rel_top_dir / "file.py").write_text("world")
+    (rel_top_dir / "Dockerfile").write_text(f"FROM python:3.12-slim\nCOPY {rel_top_dir} /dummy\n")
+    (rel_top_dir / "Dockerfile.dockerignore").write_text("**/*.txt")
+
+    image = Image.from_dockerfile(dockerfile_arg)
+    layer = 1 if builder_version <= "2025.06" else 0
+
+    build_image(image, client)
+    layers = get_image_layers(image.object_id, servicer)
+    mount_id = layers[layer].context_mount_id
+    files = {Path(fn) for fn in servicer.mount_contents[mount_id].keys()}
+    assert files == {
+        Path("/") / rel_top_dir / "Dockerfile",
+        Path("/") / rel_top_dir / "Dockerfile.dockerignore",
+        Path("/") / rel_top_dir / "file.py",
+    }
+
+
+@pytest.mark.parametrize("ignore_filename", (".dockerignore", "Dockerfile.dockerignore"))
+@pytest.mark.usefixtures("tmp_cwd")
+def test_image_relative_dockerfile_precedence_over_context_root_dockerignore(
+    builder_version, servicer, client, ignore_filename
+):
+    context_dir = Path("project")
+    dockerfile = context_dir / "image" / "Dockerfile"
+    dockerfile.parent.mkdir(parents=True)
+    dockerfile.write_text("FROM python:3.12-slim\nCOPY data /dummy\n")
+    (context_dir / ".dockerignore").write_text("**/*.py\n")
+    (dockerfile.parent / ignore_filename).write_text("**/*.txt\n")
+
+    data_dir = context_dir / "data"
+    data_dir.mkdir()
+    (data_dir / "include.py").write_text("print('ok')\n")
+    (data_dir / "exclude.txt").write_text("ignored\n")
+
+    image = Image.from_dockerfile(dockerfile, context_dir=context_dir)
+    build_image(image, client)
+    layers = get_image_layers(image.object_id, servicer)
+    layer = 1 if builder_version <= "2025.06" else 0
+    mount_id = layers[layer].context_mount_id
+    assert set(servicer.mount_contents[mount_id]) == {"/data/include.py"}
+
+
 @pytest.mark.parametrize("use_dockerfile", (True, False))
 @pytest.mark.usefixtures("tmp_cwd")
 def test_image_dockerfile_copy_ignore_from_file(builder_version, servicer, client, use_dockerfile):

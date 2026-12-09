@@ -118,12 +118,17 @@ def find_dockerignore_file(context_directory: Path, dockerfile_path: Path | None
     Finds the most specific dockerignore file that exists.
     """
 
+    # The Dockerfile path is usually relative to the cwd (e.g. "./Dockerfile") while the context directory is
+    # absolute, so compare real directory paths rather than the paths as given. Only the parent directory of a
+    # candidate is resolved: a symlinked dockerignore file inside the context is still accepted.
+    resolved_context_directory = context_directory.resolve()
+
     def valid_dockerignore_file(fp):
         # fp has to exist
         if not fp.exists():
             return False
-        # fp has to be subpath to current working directory
-        if not fp.is_relative_to(context_directory):
+        # fp has to be inside the context directory
+        if not fp.parent.resolve().is_relative_to(resolved_context_directory):
             return False
 
         return True
